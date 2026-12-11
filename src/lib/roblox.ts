@@ -1,32 +1,14 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+ 
+
+import { call, unwrap } from "./roblox-fetch";
+import { fetchAssetDetails, fetchResaleData } from "./assets";
+import { mapLimit } from "./section";
 
 export type Section<T = any> =
   | { state: "ok"; data: T }
   | { state: "private" }
+  | { state: "forbidden" }
   | { state: "unavailable"; code?: number };
-
-const HEADERS = {
-  "User-Agent": "Mozilla/5.0 (compatible; RobloxLookup/1.0)",
-  Accept: "application/json",
-};
-
-async function call<T = any>(url: string, init?: RequestInit): Promise<Section<T>> {
-  try {
-    const res = await fetch(url, {
-      ...init,
-      headers: { ...HEADERS, ...(init?.headers ?? {}) },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (res.status === 403) return { state: "private" };
-    if (!res.ok) return { state: "unavailable", code: res.status };
-    return { state: "ok", data: (await res.json()) as T };
-  } catch {
-    return { state: "unavailable" };
-  }
-}
-
-const unwrap = <T>(s: Section<T>): T | null => (s.state === "ok" ? s.data : null);
 
 async function resolveUserId(query: string): Promise<number | null> {
   const q = query.trim().replace(/^@/, "");
@@ -49,6 +31,82 @@ async function resolveUserId(query: string): Promise<number | null> {
   return null;
 }
 
+/* ------------------------------- Badges ------------------------------- */
+
+/**
+ * Badges système Roblox (Veteran, Bricksmith, Friendship…) :
+ * - l'endpoint historique accountinformation/roblox-badges a été retiré (404 depuis nov. 2026) ;
+ * - depuis janvier 2026 chaque badge possède une épingle (pin) de devant offerte aux détenteurs,
+ *   et ces épingles sont visibles dans l'inventaire public.
+ * On reconstruit donc les badges à partir de l'inventaire « FrontAccessory ».
+ */
+const BADGE_PIN_RULES: { set: RegExp; badge: string; icon: string }[] = [
+  { set: /welcome\s*to\s*the\s*club|builders\s*club|^bc\b/i, badge: "Welcome To The Club", icon: "👋" },
+  { set: /^veteran\s*badge$/i, badge: "Veteran", icon: "🎖️" },
+  { set: /^friendship\s*badge/i, badge: "Friendship", icon: "🤝" },
+  { set: /^ambassador\s*badge/i, badge: "Ambassador", icon: "🏅" },
+  { set: /^inviter\s*badge/i, badge: "Inviter", icon: "✉️" },
+  { set: /^homestead\s*badge/i, badge: "Homestead", icon: "🏡" },
+  { set: /^bricksmith\s*badge/i, badge: "Bricksmith", icon: "🧱" },
+  { set: /official\s*model\s*maker/i, badge: "Official Model Maker", icon: "🛠️" },
+  { set: /^combat\s*initiation\s*badge/i, badge: "Combat Initiation", icon: "⚔️" },
+  { set: /^warrior\s*badge/i, badge: "Warrior", icon: "🗡️" },
+  { set: /^bloxxer\s*badge/i, badge: "Bloxxer", icon: "💥" },
+  { set: /^administrator\s*badge/i, badge: "Administrator", icon: "🛡️" },
+];
+
+function badgePinMatch(name: string | null | undefined) {
+  if (!name) return null;
+  return BADGE_PIN_RULES.find((r) => r.set.test(name.trim())) ?? null;
+}
+
+type InventItem = { assetId: number; name: string; created?: string | null };
+
+/** Récupère les épingles de badges présentes dans l'inventaire public. */
+async function findBadgePins(userId: number) {
+  const res = await call<any>(
+    `https://inventory.roblox.com/v2/users/${userId}/inventory?assetTypes=FrontAccessory&limit=100&sortOrder=Desc`,
+  );
+  if (res.state !== "ok") return { state: res.state, pins: [] as any[] };
+
+  const items: InventItem[] = res.data.data ?? [];
+  const pins = items
+    .map((i) => {
+      const rule = badgePinMatch(i.name);
+      return rule
+        ? { badge: rule.badge, icon: rule.icon, assetId: i.assetId, itemName: i.name, granted: i.created ?? null }
+        : null;
+    })
+    .filter(Boolean) as any[];
+
+  return { state: "ok" as const, pins };
+}
+
+/** Badges de jeux (expériences). Roblox exige désormais une authentification (403). */
+async function fetchGameBadges(userId: number) {
+  const res = await call<any>(
+    `https://badges.roblox.com/v1/users/${userId}/badges?limit=25&sortOrder=Desc`,
+    { forbiddenMeansPrivate: false },
+  );
+  if (res.state !== "ok") return { state: res.state, list: [] as any[] };
+  return {
+    state: "ok" as const,
+    list: (res.data.data ?? []).map((b: any) => ({
+      id: b.id,
+      name: b.name,
+      description: b.description ?? null,
+      image: `/api/roblox/thumbnail?badge=${b.id}`,
+      awarded: b.statistics?.awardedCount ?? null,
+      winRate: b.statistics?.winRatePercentage ?? null,
+      created: b.created ?? null,
+      game: b.awardingUniverse?.name ?? null,
+      placeId: b.awardingUniverse?.rootPlaceId ?? null,
+    })),
+  };
+}
+
+/* ------------------------------- Profil ------------------------------- */
+
 export async function getProfile(query: string) {
   const id = await resolveUserId(query);
   if (!id) return null;
@@ -65,35 +123,29 @@ export async function getProfile(query: string) {
     canView,
     usernameHistory,
     groups,
-    badges,
-    robloxBadges,
     avatar,
     friends,
     createdGames,
     favoriteGames,
+    badgePins,
+    gameBadges,
   ] = await Promise.all([
     call(base),
     call(`https://friends.roblox.com/v1/users/${id}/friends/count`),
     call(`https://friends.roblox.com/v1/users/${id}/followers/count`),
     call(`https://friends.roblox.com/v1/users/${id}/followings/count`),
-    call(
-      `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${id}&size=420x420&format=Png&isCircular=false`,
-    ),
-    call(
-      `https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${id}&size=420x420&format=Png&isCircular=false`,
-    ),
-    call(
-      `https://thumbnails.roblox.com/v1/users/avatar?userIds=${id}&size=420x420&format=Png&isCircular=false`,
-    ),
+    call(`https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${id}&size=420x420&format=Png&isCircular=false`),
+    call(`https://thumbnails.roblox.com/v1/users/avatar-bust?userIds=${id}&size=420x420&format=Png&isCircular=false`),
+    call(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${id}&size=420x420&format=Png&isCircular=false`),
     call(`https://inventory.roblox.com/v1/users/${id}/can-view-inventory`),
     call(`${base}/username-history?limit=25&sortOrder=Desc`),
     call(`https://groups.roblox.com/v2/users/${id}/groups/roles`),
-    call(`https://badges.roblox.com/v1/users/${id}/badges?limit=25&sortOrder=Desc`),
-    call(`https://accountinformation.roblox.com/v1/users/${id}/roblox-badges`),
     call(`https://avatar.roblox.com/v1/users/${id}/avatar`),
     call(`https://friends.roblox.com/v1/users/${id}/friends`),
     call(`https://games.roblox.com/v2/users/${id}/games?limit=25&sortOrder=Desc`),
     call(`https://games.roblox.com/v2/users/${id}/favorite/games?limit=25&sortOrder=Desc`),
+    findBadgePins(id),
+    fetchGameBadges(id),
   ]);
 
   const userData = unwrap<any>(user);
@@ -123,9 +175,7 @@ export async function getProfile(query: string) {
         .join(",")}&size=150x150&format=Png`,
     );
     if (t.state === "ok") {
-      friendThumbs = Object.fromEntries(
-        (t.data.data ?? []).map((x: any) => [x.targetId, x.imageUrl]),
-      );
+      friendThumbs = Object.fromEntries((t.data.data ?? []).map((x: any) => [x.targetId, x.imageUrl]));
     }
   }
 
@@ -133,7 +183,47 @@ export async function getProfile(query: string) {
 
   const collectiblesData = unwrap<any>(collectibles);
   const items: any[] = collectiblesData?.data ?? [];
+  const limitedItems = await mapLimit(items.slice(0, 24), 6, async (i: any) => {
+    const details = await fetchAssetDetails(i.assetId, call);
+    let rap = i.recentAveragePrice ?? null;
+    if (rap == null && (i.isLimited ?? details?.isLimited)) {
+      const resale = await fetchResaleData(i.assetId, call);
+      rap = resale?.rap ?? null;
+    }
+    return {
+      assetId: i.assetId,
+      name: details?.name ?? i.name,
+      rap,
+      serial: i.serialNumber ?? null,
+      description: details?.description ?? null,
+      creatorName: details?.creatorName ?? null,
+      creatorType: details?.creatorType ?? null,
+      price: details?.price ?? null,
+      totalQuantity: details?.totalQuantity ?? null,
+      isLimited: details?.isLimited ?? null,
+      isLimitedUnique: details?.isLimitedUnique ?? null,
+      assetTypeName: details?.assetTypeName ?? null,
+    };
+  });
   const totalRap = items.reduce((n, i) => n + (i.recentAveragePrice ?? 0), 0);
+
+  // Avatar : on enrichit chaque accessoire (surtout ceux portés au dos/vêtements 3D)
+  const avatarAssets: any[] = unwrap<any>(avatar)?.assets ?? [];
+  const avatarDetailed = await mapLimit(avatarAssets, 6, async (a: any) => {
+    const d = await fetchAssetDetails(a.id, call);
+    return {
+      id: a.id,
+      name: d?.name ?? a.name,
+      type: a.assetType?.name ?? null,
+      description: d?.description ?? null,
+      creatorName: d?.creatorName ?? null,
+      creatorType: d?.creatorType ?? null,
+      price: d?.price ?? null,
+      assetTypeName: d?.assetTypeName ?? null,
+      isLimited: d?.isLimited ?? null,
+      isLimitedUnique: d?.isLimitedUnique ?? null,
+    };
+  });
 
   return {
     id,
@@ -164,12 +254,7 @@ export async function getProfile(query: string) {
                 count: items.length,
                 hasMore: !!collectiblesData?.nextPageCursor,
                 totalRap,
-                items: items.slice(0, 24).map((i) => ({
-                  assetId: i.assetId,
-                  name: i.name,
-                  rap: i.recentAveragePrice ?? null,
-                  serial: i.serialNumber ?? null,
-                })),
+                items: limitedItems,
               },
             }
           : collectibles,
@@ -188,25 +273,14 @@ export async function getProfile(query: string) {
             })),
           } as Section<any[]>)
         : groups,
-    badges:
-      badges.state === "ok"
-        ? ({
-            state: "ok",
-            data: (badges.data.data ?? []).map((b: any) => ({
-              id: b.id,
-              name: b.name,
-              awarded: b.statistics?.awardedCount ?? null,
-              winRate: b.statistics?.winRatePercentage ?? null,
-            })),
-          } as Section<any[]>)
-        : badges,
-    robloxBadges:
-      robloxBadges.state === "ok"
-        ? ({
-            state: "ok",
-            data: (robloxBadges.data ?? []).map((b: any) => ({ name: b.name, description: b.description })),
-          } as Section<any[]>)
-        : robloxBadges,
+    gameBadges: {
+      state: gameBadges.state,
+      data: gameBadges.list,
+    } as Section<any[]>,
+    systemBadges:
+      badgePins.state === "ok"
+        ? ({ state: "ok", data: badgePins.pins } as Section<any[]>)
+        : ({ state: badgePins.state } as Section<any[]>),
     avatar:
       avatar.state === "ok"
         ? ({
@@ -214,11 +288,8 @@ export async function getProfile(query: string) {
             data: {
               type: avatar.data.playerAvatarType,
               bodyColors: avatar.data.bodyColors ?? null,
-              assets: (avatar.data.assets ?? []).map((a: any) => ({
-                id: a.id,
-                name: a.name,
-                type: a.assetType?.name ?? null,
-              })),
+              emotes: avatar.data.emotes ?? [],
+              assets: avatarDetailed,
             },
           } as Section<any>)
         : avatar,
