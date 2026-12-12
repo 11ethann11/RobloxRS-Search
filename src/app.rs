@@ -998,11 +998,10 @@ impl App {
         if tiles.is_empty() {
             return;
         }
-        let columns = tiles.len().min(5);
-        ui.columns(columns, |columns| {
+        let count = tiles.len().min(5);
+        ui.columns(count, |columns| {
             for (index, (label, value, color)) in tiles.iter().enumerate() {
-                // si plus de tuiles que de colonnes, on continue en colonne
-                stat(&mut columns[index % columns], label, value.clone(), *color);
+                stat(&mut columns[index % count], label, value.clone(), *color);
             }
         });
     }
