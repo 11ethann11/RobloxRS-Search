@@ -19,8 +19,6 @@ const PRIMARY: Color32 = Color32::from_rgb(2, 132, 199);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(56, 189, 248);
 const AMBER: Color32 = Color32::from_rgb(252, 211, 77);
 const AMBER_BG: Color32 = Color32::from_rgb(60, 48, 20);
-const GREY_BG: Color32 = Color32::from_rgb(43, 52, 66);
-const GREY_TEXT: Color32 = Color32::from_rgb(203, 213, 225);
 const INDIGO: Color32 = Color32::from_rgb(165, 180, 252);
 const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
 const RED: Color32 = Color32::from_rgb(248, 113, 113);
@@ -115,14 +113,6 @@ fn info_box(ui: &mut Ui, color: Color32, background: Color32, text: &str) {
         });
 }
 
-pub fn state_box(ui: &mut Ui, state: State, private: &str, blocked: &str) {
-    match state {
-        State::Private => info_box(ui, AMBER, AMBER_BG, &format!("🔒 {private}")),
-        State::Blocked => info_box(ui, AMBER, AMBER_BG, &format!("⛔ {blocked}")),
-        State::Ok => {}
-    }
-}
-
 fn stat(ui: &mut Ui, label: &str, value: String, color: Color32) {
     egui::Frame::new()
         .fill(CARD_SOFT)
@@ -134,13 +124,6 @@ fn stat(ui: &mut Ui, label: &str, value: String, color: Color32) {
                 ui.label(RichText::new(value).size(18.0).strong().color(color));
             });
         });
-}
-
-fn number(value: Option<u64>) -> String {
-    match value {
-        Some(n) => n.to_string(),
-        None => "—".to_string(),
-    }
 }
 
 fn thumbnail(ui: &mut Ui, texture: Option<&egui::TextureHandle>, size: egui::Vec2, caption: &str) {
@@ -252,6 +235,24 @@ fn item_grid(
     clicked
 }
 
+/// Place une suite de cartes en deux colonnes ; une carte orpheline prend
+/// toute la largeur (aucune colonne vide).
+fn two_columns<'a>(ui: &mut Ui, cards: Vec<Box<dyn FnOnce(&mut Ui) + 'a>>) {
+    let mut iter = cards.into_iter();
+    while let Some(left) = iter.next() {
+        match iter.next() {
+            Some(right) => {
+                ui.columns(2, |columns| {
+                    left(&mut columns[0]);
+                    right(&mut columns[1]);
+                });
+            }
+            None => left(ui),
+        }
+        ui.add_space(10.0);
+    }
+}
+
 /* ------------------------------- application ------------------------------ */
 
 pub struct App {
@@ -271,8 +272,9 @@ pub struct App {
     tab_items: Vec<Item>,
     tab_cursor: Option<String>,
     tab_state: State,
-    tab_error: Option<String>,
     tab_loaded: bool,
+    /// Onglets dont Roblox refuse l'accès : ils sont retirés de la barre.
+    blocked_tabs: std::collections::HashSet<usize>,
 
     inventory: crate::workers::InventoryWorker,
     profile_job: Option<crate::workers::Job<Profile>>,
@@ -338,8 +340,8 @@ impl App {
             tab_items: Vec::new(),
             tab_cursor: None,
             tab_state: State::Ok,
-            tab_error: None,
             tab_loaded: false,
+            blocked_tabs: std::collections::HashSet::new(),
             inventory: crate::workers::InventoryWorker::new(),
             profile_job: None,
             item_job: None,
@@ -359,7 +361,7 @@ impl App {
         self.selected = None;
         self.tab_items.clear();
         self.tab_loaded = false;
-        self.tab_error = None;
+        self.blocked_tabs.clear();
         self.textures_requested.clear();
         self.item_textures.clear();
         self.avatar_texture = None;
@@ -372,7 +374,7 @@ impl App {
     fn open_item(&mut self, item: Item) {
         self.selected = Some(item.clone());
         self.item_job = Some(crate::workers::Job::spawn(move |client| {
-            Ok(crate::api::fetch_item_details(&client, &item))
+            crate::api::fetch_item_details(&client, &item)
         }));
     }
 
@@ -406,7 +408,7 @@ impl App {
                         self.selected = Some(detailed);
                     }
                 }
-                Some(Err(_)) => {}
+                Some(Err(_)) => self.selected = None,
                 None => {
                     self.item_job = Some(job);
                     ctx.request_repaint_after(std::time::Duration::from_millis(120));
@@ -442,17 +444,17 @@ impl App {
                         }
                         self.tab_cursor = page.next_cursor;
                         self.tab_state = State::Ok;
-                        self.tab_error = None;
+                        self.blocked_tabs.remove(&self.active_tab);
                     }
                     Err(error) => {
+                        // Indisponible : on mémorise l'état pour ne plus
+                        // afficher du tout cet onglet.
                         self.tab_state = match error.as_str() {
                             "PRIVE" => State::Private,
                             "BLOQUE" => State::Blocked,
-                            _ => {
-                                self.tab_error = Some(error);
-                                State::Ok
-                            }
+                            _ => State::Blocked,
                         };
+                        self.blocked_tabs.insert(self.active_tab);
                     }
                 }
                 self.tab_loaded = true;
@@ -463,13 +465,23 @@ impl App {
         }
     }
 
+    /// Nombre d'onglets retirés de la barre.
+    fn hidden_tabs(&self) -> usize {
+        self.blocked_tabs.len()
+    }
+
+    /// Un onglet sans donnée accessible n'est pas affiché (l'onglet courant
+    /// reste visible pour ne pas perdre le fil).
+    fn hidden_tab(&self, index: usize) -> bool {
+        index != self.active_tab && self.blocked_tabs.contains(&index)
+    }
+
     fn select_tab(&mut self, ctx: &egui::Context, index: usize) {
         self.active_tab = index;
         self.selected = None;
         self.tab_items.clear();
         self.tab_cursor = None;
         self.tab_loaded = false;
-        self.tab_error = None;
         self.tab_state = State::Ok;
         if let Some(id) = self.profile.as_ref().map(|p| p.id) {
             self.inventory.load(id, TABS[index].0, None);
@@ -593,45 +605,50 @@ impl eframe::App for App {
                     ui.add_space(10.0);
                     self.stats(ui, &profile);
                     ui.add_space(10.0);
-                    self.inventory_card(ui, &profile);
-                    ui.add_space(10.0);
+                    if profile.can_view_inventory != Some(false) {
+                        self.inventory_card(ui, &profile);
+                        ui.add_space(10.0);
+                    }
 
-                    ui.columns(2, |columns| {
-                        self.limited_card(&mut columns[0], &profile);
-                        self.avatar_card(&mut columns[1], &profile);
-                    });
-                    ui.add_space(10.0);
-                    ui.columns(2, |columns| {
-                        self.badges_card(&mut columns[0], &profile);
-                        self.game_badges_card(&mut columns[1], &profile);
-                    });
-                    ui.add_space(10.0);
-                    ui.columns(2, |columns| {
-                        self.friends_card(&mut columns[0], &profile);
-                        self.groups_card(&mut columns[1], &profile);
-                    });
-                    ui.add_space(10.0);
-                    ui.columns(2, |columns| {
-                        self.games_card(&mut columns[0], "Jeux créés", &profile.games, "Aucun jeu public créé.");
-                        self.games_card(&mut columns[1], "Jeux favoris", &profile.favorites, "Aucun jeu favori (ou liste privée).");
-                    });
-                    ui.add_space(10.0);
-                    card(ui, "Anciens pseudos", None, |ui| {
-                        if profile.username_history.is_empty() {
-                            ui.label(RichText::new("Aucun ancien pseudo.").color(MUTED).size(13.0));
-                        } else {
+                    let mut cards: Vec<Box<dyn FnOnce(&mut Ui) + '_>> = Vec::new();
+                    if profile.can_view_inventory != Some(false) && !profile.limited.is_empty() {
+                        cards.push(Box::new(|ui| self.limited_card(ui, &profile)));
+                    }
+                    if !profile.avatar_assets.is_empty() {
+                        cards.push(Box::new(|ui| self.avatar_card(ui, &profile)));
+                    }
+                    if profile.system_badges_state == State::Ok && !profile.system_badges.is_empty() {
+                        cards.push(Box::new(|ui| self.badges_card(ui, &profile)));
+                    }
+                    if !profile.friends_list.is_empty() {
+                        cards.push(Box::new(|ui| self.friends_card(ui, &profile)));
+                    }
+                    if !profile.groups.is_empty() {
+                        cards.push(Box::new(|ui| self.groups_card(ui, &profile)));
+                    }
+                    if !profile.games.is_empty() {
+                        cards.push(Box::new(|ui| self.games_card(ui, "Jeux créés", &profile.games)));
+                    }
+                    if !profile.favorites.is_empty() {
+                        cards.push(Box::new(|ui| self.games_card(ui, "Jeux favoris", &profile.favorites)));
+                    }
+                    two_columns(ui, cards);
+
+                    if !profile.username_history.is_empty() {
+                        ui.add_space(10.0);
+                        card(ui, "Anciens pseudos", None, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 for name in &profile.username_history {
                                     ui.label(RichText::new(name).color(TEXT).size(12.0));
                                 }
                             });
-                        }
-                    });
+                        });
+                    }
                     ui.add_space(14.0);
                     ui.vertical_centered(|ui| {
                         ui.label(
                             RichText::new(
-                                "Seules les données publiques de l'API Roblox sont utilisées. Le statut en ligne et le Premium ne sont pas disponibles.",
+                                "Seules les données publiques de l'API Roblox sont utilisées.",
                             )
                             .size(11.0)
                             .color(MUTED),
@@ -705,16 +722,10 @@ impl App {
                                 );
                             }
                         });
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(if profile.description.trim().is_empty() {
-                                "Aucune description."
-                            } else {
-                                profile.description.trim()
-                            })
-                            .size(13.0)
-                            .color(TEXT),
-                        );
+                        if !profile.description.trim().is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(profile.description.trim()).size(13.0).color(TEXT));
+                        }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.hyperlink_to(
@@ -727,19 +738,34 @@ impl App {
             });
     }
 
+    /// Statistiques : on n'affiche que celles que Roblox a bien renvoyées.
     fn stats(&self, ui: &mut Ui, profile: &Profile) {
-        ui.horizontal(|ui| {
-            ui.columns(4, |columns| {
-                stat(&mut columns[0], "Amis", number(profile.friends), PRIMARY_LIGHT);
-                stat(&mut columns[1], "Followers", number(profile.followers), PRIMARY_LIGHT);
-                stat(&mut columns[2], "Suivis", number(profile.followings), PRIMARY_LIGHT);
-                let (label, color) = match profile.can_view_inventory {
-                    Some(true) => ("Public", GREEN),
-                    Some(false) => ("Privé", AMBER),
-                    None => ("?", MUTED),
-                };
-                stat(&mut columns[3], "Inventaire", label.to_string(), color);
-            });
+        let mut tiles: Vec<(&str, String, Color32)> = Vec::new();
+        if let Some(friends) = profile.friends {
+            tiles.push(("Amis", friends.to_string(), PRIMARY_LIGHT));
+        }
+        if let Some(followers) = profile.followers {
+            tiles.push(("Followers", followers.to_string(), PRIMARY_LIGHT));
+        }
+        if let Some(followings) = profile.followings {
+            tiles.push(("Suivis", followings.to_string(), PRIMARY_LIGHT));
+        }
+        if let Some(days) = days_since(&profile.created) {
+            tiles.push(("Ancienneté", format!("{} an(s)", days / 365), PRIMARY_LIGHT));
+        }
+        match profile.can_view_inventory {
+            Some(true) => tiles.push(("Inventaire", "Public".to_string(), GREEN)),
+            Some(false) => tiles.push(("Inventaire", "Privé".to_string(), AMBER)),
+            None => {}
+        }
+        if tiles.is_empty() {
+            return;
+        }
+        let columns = tiles.len();
+        ui.columns(columns, |columns| {
+            for (index, (label, value, color)) in tiles.iter().enumerate() {
+                stat(&mut columns[index], label, value.clone(), *color);
+            }
         });
     }
 
@@ -763,15 +789,25 @@ impl App {
                     });
                 });
 
-                if profile.can_view_inventory == Some(false) {
-                    info_box(ui, AMBER, AMBER_BG, "🔒 L'inventaire de ce joueur est en privé.");
-                    return;
+                if self.hidden_tabs() > 0 {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} catégorie(s) sans donnée accessible masquée(s).",
+                            self.hidden_tabs()
+                        ))
+                        .size(11.0)
+                        .color(MUTED),
+                    );
                 }
-
                 ui.add_space(4.0);
                 egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         for (index, (_, label)) in TABS.iter().enumerate() {
+                            // Les onglets sans aucune donnée accessible sont
+                            // simplement absents de la liste.
+                            if self.hidden_tab(index) {
+                                continue;
+                            }
                             let selected = index == self.active_tab;
                             let button = egui::Button::new(
                                 RichText::new(*label).size(12.0).color(if selected {
@@ -797,24 +833,15 @@ impl App {
                     );
                 }
 
+                if self.tab_state != State::Ok {
+                    return;
+                }
                 if !self.tab_loaded {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(RichText::new("Chargement de la catégorie…").color(MUTED));
                     });
                     return;
-                }
-                if self.tab_state != State::Ok {
-                    state_box(
-                        ui,
-                        self.tab_state,
-                        "L'inventaire de ce joueur est en privé.",
-                        "Roblox refuse l'accès à cette catégorie d'inventaire.",
-                    );
-                    return;
-                }
-                if let Some(error) = &self.tab_error {
-                    info_box(ui, AMBER, AMBER_BG, &format!("⚠️ {error}"));
                 }
 
                 let mut items = self.tab_items.clone();
@@ -862,15 +889,10 @@ impl App {
     }
 
     fn limited_card(&self, ui: &mut Ui, profile: &Profile) {
+        if profile.limited.is_empty() {
+            return;
+        }
         card(ui, "Objets Limited", Some(format!("{} R$ de RAP", profile.total_rap)), |ui| {
-            if profile.can_view_inventory == Some(false) {
-                info_box(ui, AMBER, AMBER_BG, "🔒 L'inventaire de ce joueur est en privé.");
-                return;
-            }
-            if profile.limited.is_empty() {
-                ui.label(RichText::new("Aucun objet Limited.").color(MUTED).size(13.0));
-                return;
-            }
             egui::ScrollArea::vertical().max_height(220.0).id_salt("limited").show(ui, |ui| {
                 for item in &profile.limited {
                     ui.horizontal(|ui| {
@@ -893,11 +915,15 @@ impl App {
     }
 
     fn avatar_card(&self, ui: &mut Ui, profile: &Profile) {
-        card(ui, "Avatar actuel", Some(format!("Type {}", profile.avatar_type)), |ui| {
-            if profile.avatar_assets.is_empty() {
-                ui.label(RichText::new("Aucun accessoire.").color(MUTED).size(13.0));
-                return;
-            }
+        if profile.avatar_assets.is_empty() {
+            return;
+        }
+        let badge = if profile.avatar_type.is_empty() {
+            None
+        } else {
+            Some(format!("Type {}", profile.avatar_type))
+        };
+        card(ui, "Avatar actuel", badge, |ui| {
             egui::ScrollArea::vertical().max_height(240.0).id_salt("avatar-assets").show(ui, |ui| {
                 for item in &profile.avatar_assets {
                     ui.horizontal(|ui| {
@@ -932,40 +958,15 @@ impl App {
 
     /// Carte « badges Roblox officiels ».
     ///
-    /// Règle de la maquette : l'API des badges système renvoie 404 depuis le
-    /// retrait des badges de profil (10/02/2026), donc la carte affiche un
-    /// encart **gris** « Information indisponible (erreur 404). ». Comme ces
-    /// badges ont été convertis en épingles d'avatar, on les reconstruit juste
-    /// en dessous depuis l'inventaire.
+    /// L'API des badges système renvoie 404 depuis le retrait des badges de
+    /// profil (10/02/2026) : on n'affiche donc plus d'encart « information
+    /// indisponible », mais directement les badges retrouvés via les épingles
+    /// d'avatar. Si aucune épingle n'est lisible, la carte n'existe pas.
     fn badges_card(&self, ui: &mut Ui, profile: &Profile) {
-        card(ui, "Badges Roblox officiels", Some("carte système".to_string()), |ui| {
-            info_box(
-                ui,
-                GREY_TEXT,
-                GREY_BG,
-                "Information indisponible (erreur 404). Roblox a retiré les badges système des profils le 10/02/2026.",
-            );
-            ui.add_space(4.0);
-
-            if profile.system_badges_state != State::Ok {
-                state_box(
-                    ui,
-                    profile.system_badges_state,
-                    "Inventaire privé : impossible de vérifier les épingles de badges.",
-                    "Roblox refuse l'accès à l'inventaire : impossible de vérifier les épingles.",
-                );
-                return;
-            }
-            if profile.system_badges.is_empty() {
-                ui.label(RichText::new("Aucune épingle de badge dans l'inventaire public.").color(MUTED).size(13.0));
-                return;
-            }
-            ui.label(
-                RichText::new("Retrouvés via les épingles d'avatar offertes aux détenteurs :")
-                    .size(11.0)
-                    .color(MUTED),
-            );
-            ui.add_space(2.0);
+        if profile.system_badges_state != State::Ok || profile.system_badges.is_empty() {
+            return;
+        }
+        card(ui, "Badges Roblox officiels", None, |ui| {
             for badge in &profile.system_badges {
                 egui::Frame::new()
                     .fill(CARD_SOFT)
@@ -992,51 +993,11 @@ impl App {
         });
     }
 
-    /// Carte « derniers badges de jeux » : encart **ambre** « Les badges sont
-    /// privés. » comme sur la maquette ; le détail (403 d'authentification) est
-    /// précisé en dessous pour ne pas faire croire à un réglage du joueur.
-    fn game_badges_card(&self, ui: &mut Ui, profile: &Profile) {
-        card(ui, "Derniers badges de jeux", Some("expériences".to_string()), |ui| {
-            match profile.game_badges_state {
-                State::Ok => {}
-                _ => {
-                    info_box(ui, AMBER, AMBER_BG, "🔒 Les badges sont privés.");
-                    info_box(
-                        ui,
-                        GREY_TEXT,
-                        GREY_BG,
-                        "Détail technique : l'API des badges de jeux répond maintenant « authentification requise » (403), elle n'est donc plus lisible sans compte connecté.",
-                    );
-                    return;
-                }
-            }
-            if profile.game_badges.is_empty() {
-                ui.label(RichText::new("Aucun badge de jeu public.").color(MUTED).size(13.0));
-                return;
-            }
-            egui::ScrollArea::vertical().max_height(220.0).id_salt("game-badges").show(ui, |ui| {
-                for badge in &profile.game_badges {
-                    egui::Frame::new()
-                        .fill(CARD_SOFT)
-                        .corner_radius(egui::CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(8, 5))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(&badge.name).size(12.0).color(TEXT));
-                            if let Some(game) = &badge.game {
-                                ui.label(RichText::new(game).size(10.0).color(MUTED));
-                            }
-                        });
-                }
-            });
-        });
-    }
-
     fn friends_card(&self, ui: &mut Ui, profile: &Profile) {
-        card(ui, "Amis", Some(format!("{} au total", number(profile.friends))), |ui| {
-            if profile.friends_list.is_empty() {
-                ui.label(RichText::new("Aucun ami.").color(MUTED).size(13.0));
-                return;
-            }
+        if profile.friends_list.is_empty() {
+            return;
+        }
+        card(ui, "Amis", profile.friends.map(|n| format!("{n} au total")), |ui| {
             ui.horizontal_wrapped(|ui| {
                 for friend in &profile.friends_list {
                     ui.vertical(|ui| {
@@ -1049,11 +1010,10 @@ impl App {
     }
 
     fn groups_card(&self, ui: &mut Ui, profile: &Profile) {
+        if profile.groups.is_empty() {
+            return;
+        }
         card(ui, "Groupes", Some(format!("{} groupes", profile.groups.len())), |ui| {
-            if profile.groups.is_empty() {
-                ui.label(RichText::new("Aucun groupe.").color(MUTED).size(13.0));
-                return;
-            }
             egui::ScrollArea::vertical().max_height(220.0).id_salt("groups").show(ui, |ui| {
                 for Group { name, role, members, verified, .. } in &profile.groups {
                     ui.horizontal(|ui| {
@@ -1061,25 +1021,28 @@ impl App {
                         if *verified {
                             ui.label(RichText::new("✔").size(10.0).color(PRIMARY_LIGHT));
                         }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(format!("{role} · {members} membres"))
-                                    .size(11.0)
-                                    .color(MUTED),
-                            );
-                        });
+                        let detail = match (role.is_empty(), *members) {
+                            (false, members) => format!("{role} · {members} membres"),
+                            (true, members) => format!("{members} membres"),
+                            (false, 0) => role.clone(),
+                            (true, 0) => String::new(),
+                        };
+                        if !detail.is_empty() {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(RichText::new(detail).size(11.0).color(MUTED));
+                            });
+                        }
                     });
                 }
             });
         });
     }
 
-    fn games_card(&self, ui: &mut Ui, title: &str, games: &[Game], empty: &str) {
+    fn games_card(&self, ui: &mut Ui, title: &str, games: &[Game]) {
+        if games.is_empty() {
+            return;
+        }
         card(ui, title, None, |ui| {
-            if games.is_empty() {
-                ui.label(RichText::new(empty).color(MUTED).size(13.0));
-                return;
-            }
             egui::ScrollArea::vertical().max_height(200.0).id_salt(title).show(ui, |ui| {
                 for game in games {
                     ui.horizontal(|ui| {
@@ -1113,8 +1076,6 @@ impl App {
                     }
                     if item.for_sale {
                         ui.label(RichText::new("En vente").size(11.0).color(GREEN));
-                    } else if item.detailed {
-                        ui.label(RichText::new("Hors vente").size(11.0).color(MUTED));
                     }
                 });
             });
@@ -1129,18 +1090,10 @@ impl App {
             return;
         }
 
-        ui.label(
-            RichText::new(
-                item.description
-                    .as_deref()
-                    .filter(|d| !d.trim().is_empty())
-                    .unwrap_or("Pas de description."),
-            )
-            .size(12.0)
-            .color(TEXT),
-        );
-
-        ui.add_space(8.0);
+        if let Some(description) = item.description.as_deref().filter(|d| !d.trim().is_empty()) {
+            ui.label(RichText::new(description).size(12.0).color(TEXT));
+            ui.add_space(8.0);
+        }
         egui::Grid::new("item-fields").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
             if let Some(creator) = &item.creator {
                 ui.label(RichText::new("Créateur").size(11.0).color(MUTED));
@@ -1152,14 +1105,15 @@ impl App {
                 ui.label(RichText::new(format!("{creator}{kind}{suffix}")).size(12.0).color(TEXT));
                 ui.end_row();
             }
-            let price = match (item.rap, item.price) {
-                (Some(rap), _) => format!("{rap} R$ (RAP)"),
-                (None, Some(price)) => format!("{price} R$"),
-                _ => "Offert / hors vente".to_string(),
-            };
-            ui.label(RichText::new("Prix").size(11.0).color(MUTED));
-            ui.label(RichText::new(price).size(12.0).color(TEXT));
-            ui.end_row();
+            if let Some(price) = match (item.rap, item.price) {
+                (Some(rap), _) => Some(format!("{rap} R$ (RAP)")),
+                (None, Some(price)) => Some(format!("{price} R$")),
+                _ => None,
+            } {
+                ui.label(RichText::new("Prix").size(11.0).color(MUTED));
+                ui.label(RichText::new(price).size(12.0).color(TEXT));
+                ui.end_row();
+            }
 
             if let Some(sales) = item.sales {
                 ui.label(RichText::new("Ventes").size(11.0).color(MUTED));
