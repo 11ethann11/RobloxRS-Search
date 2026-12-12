@@ -35,6 +35,13 @@ cargo run --release
 - **Badges de jeux** : cet endpoint exige désormais une authentification (403),
   la carte a donc été **supprimée**.
 
+## Interface
+
+Direction « Aurora » : fond nuit bleu-violet, cartes vitrées très arrondies,
+accents violet → cyan → rose, onglets d'inventaire en pastilles, bandeau
+dégradé derrière l'avatar, tuiles de statistiques colorées et fenêtre de fiche
+objet assortie. La grille d'inventaire s'adapte à la largeur de la fenêtre.
+
 ## Principe : rien d'inutile à l'écran
 
 Tout ce qui n'est pas disponible (privé, refusé par Roblox, absent) n'est
