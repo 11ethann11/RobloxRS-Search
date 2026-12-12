@@ -36,8 +36,9 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.faint_bg_color = CARD_SOFT;
     visuals.hyperlink_color = PRIMARY_LIGHT;
 
+    // Les quatre états de widget sont définis en entier (les 6 champs de
+    // `WidgetVisuals`), donc aucune valeur n'est héritée par `..base`.
     let radius = egui::CornerRadius::same(6);
-    let base = visuals.widgets.inactive;
     let edge = Color32::from_rgb(51, 65, 85);
     let soft = Color32::from_rgb(71, 85, 105);
 
@@ -48,7 +49,6 @@ pub fn install_theme(ctx: &egui::Context) {
         fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
-        ..base
     };
     visuals.widgets.inactive = WidgetVisuals {
         bg_fill: edge,
@@ -57,7 +57,6 @@ pub fn install_theme(ctx: &egui::Context) {
         fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
-        ..base
     };
     visuals.widgets.hovered = WidgetVisuals {
         bg_fill: soft,
@@ -66,7 +65,6 @@ pub fn install_theme(ctx: &egui::Context) {
         fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
         corner_radius: radius,
         expansion: 0.0,
-        ..base
     };
     visuals.widgets.active = WidgetVisuals {
         bg_fill: PRIMARY,
@@ -75,7 +73,6 @@ pub fn install_theme(ctx: &egui::Context) {
         fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
         corner_radius: radius,
         expansion: 0.0,
-        ..base
     };
     style.visuals = visuals;
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
