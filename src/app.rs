@@ -38,28 +38,32 @@ pub fn install_theme(ctx: &egui::Context) {
 
     let radius = egui::CornerRadius::same(6);
     let base = visuals.widgets.inactive;
+    let edge = Color32::from_rgb(51, 65, 85);
+    let soft = Color32::from_rgb(71, 85, 105);
+
     visuals.widgets.noninteractive = WidgetVisuals {
         bg_fill: CARD,
         weak_bg_fill: CARD,
-        bg_stroke: egui::Stroke::new(1.0, Color32::from_rgb(51, 65, 85)),
-        fg_stroke: egui::Stroke::new(1.0, TEXT),
+        bg_stroke: egui::Stroke::new(1.0_f32, edge),
+        fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
         ..base
     };
     visuals.widgets.inactive = WidgetVisuals {
-        bg_fill: Color32::from_rgb(51, 65, 85),
-        weak_bg_fill: Color32::from_rgb(51, 65, 85),
+        bg_fill: edge,
+        weak_bg_fill: edge,
         bg_stroke: egui::Stroke::NONE,
-        fg_stroke: egui::Stroke::new(1.0, TEXT),
+        fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
+        ..base
     };
     visuals.widgets.hovered = WidgetVisuals {
-        bg_fill: Color32::from_rgb(71, 85, 105),
-        weak_bg_fill: Color32::from_rgb(71, 85, 105),
-        bg_stroke: egui::Stroke::new(1.0, PRIMARY_LIGHT),
-        fg_stroke: egui::Stroke::new(1.0, Color32::WHITE),
+        bg_fill: soft,
+        weak_bg_fill: soft,
+        bg_stroke: egui::Stroke::new(1.0_f32, PRIMARY_LIGHT),
+        fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
         corner_radius: radius,
         expansion: 0.0,
         ..base
@@ -67,8 +71,8 @@ pub fn install_theme(ctx: &egui::Context) {
     visuals.widgets.active = WidgetVisuals {
         bg_fill: PRIMARY,
         weak_bg_fill: PRIMARY,
-        bg_stroke: egui::Stroke::new(1.0, PRIMARY_LIGHT),
-        fg_stroke: egui::Stroke::new(1.0, Color32::WHITE),
+        bg_stroke: egui::Stroke::new(1.0_f32, PRIMARY_LIGHT),
+        fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
         corner_radius: radius,
         expansion: 0.0,
         ..base
@@ -85,7 +89,7 @@ pub fn install_theme(ctx: &egui::Context) {
 pub fn card(ui: &mut Ui, title: &str, badge: Option<String>, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(CARD)
-        .stroke(egui::Stroke::new(1.0, Color32::from_rgb(51, 65, 85)))
+        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(51, 65, 85)))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
@@ -220,7 +224,7 @@ fn item_grid(
                                 ui.painter().rect_stroke(
                                     rect,
                                     egui::CornerRadius::same(8),
-                                    egui::Stroke::new(1.5, PRIMARY_LIGHT),
+                                    egui::Stroke::new(1.5_f32, PRIMARY_LIGHT),
                                     egui::StrokeKind::Inside,
                                 );
                             }
