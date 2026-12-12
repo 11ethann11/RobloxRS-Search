@@ -25,12 +25,23 @@ cargo run --release
 - **Objets Limited** avec RAP total, **avatar actuel** (accessoires + émotes),
   **amis**, **groupes**, **jeux créés et favoris**, **anciens pseudos**.
 
-## Badges : deux cartes, deux réalités
+## Badges
 
-| Carte | Source | Pourquoi |
-| --- | --- | --- |
-| **Badges Roblox officiels** | inventaire `FrontAccessory` (épingles) | L'endpoint `accountinformation.roblox.com/v1/users/{id}/roblox-badges` renvoie **404** : Roblox a retiré les badges système des profils le 10/02/2026. Chaque badge (Veteran, Friendship, Homestead, Bricksmith…) a été converti en épingle d'avatar offerte à ses détenteurs, donc on les reconstruit depuis l'inventaire. |
-| **Derniers badges de jeux** | `badges.roblox.com/v1/users/{id}/badges` | Renvoie **403 « Invalid authentication data provided »** : cet endpoint exige désormais une authentification. L'application l'affiche comme « accès bloqué par Roblox », et non comme « badges privés ». |
+- **Badges Roblox officiels** : l'API des badges système renvoie 404 depuis le
+  retrait des badges de profil (10/02/2026). Aucune mention de cette erreur
+  n'est affichée : les badges sont reconstruits depuis les **épingles d'avatar**
+  offertes aux détenteurs (inventaire `FrontAccessory`), et la carte n'existe
+  que si des épingles sont trouvées.
+- **Badges de jeux** : cet endpoint exige désormais une authentification (403),
+  la carte a donc été **supprimée**.
+
+## Principe : rien d'inutile à l'écran
+
+Tout ce qui n'est pas disponible (privé, refusé par Roblox, absent) n'est
+simplement **pas affiché** : pas de carte vide, pas d'encart d'erreur, pas de
+colonne fantôme. Les cartes sont placées en deux colonnes et une carte seule
+occupe toute la largeur. Les onglets d'inventaire sans donnée accessible
+disparaissent de la barre, une statistique inconnue ne s'affiche pas.
 
 ## Architecture
 

@@ -527,7 +527,9 @@ pub fn fetch_inventory(
 }
 
 /// Fiche détaillée d'un objet (appelée au clic sur l'objet).
-pub fn fetch_item_details(client: &Client, item: &Item) -> Item {
+/// Renvoie `Err` quand la fiche n'existe pas : l'interface n'affiche alors
+/// simplement rien, au lieu d'une fiche vide.
+pub fn fetch_item_details(client: &Client, item: &Item) -> Result<Item, String> {
     let mut out = item.clone();
     let url = format!("https://economy.roblox.com/v2/assets/{}/details", item.asset_id);
     if let Fetch::Ok(v) = get_value(client, &url) {
@@ -558,7 +560,10 @@ pub fn fetch_item_details(client: &Client, item: &Item) -> Item {
             out.sales = u(&v, "sales");
         }
     }
-    out
+    if !out.detailed {
+        return Err(format!("fiche indisponible pour l'objet {}", item.asset_id));
+    }
+    Ok(out)
 }
 
 /* --------------------------------- profil -------------------------------- */
