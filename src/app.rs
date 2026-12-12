@@ -18,7 +18,6 @@ const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
 const PRIMARY: Color32 = Color32::from_rgb(2, 132, 199);
 const PRIMARY_LIGHT: Color32 = Color32::from_rgb(56, 189, 248);
 const AMBER: Color32 = Color32::from_rgb(252, 211, 77);
-const AMBER_BG: Color32 = Color32::from_rgb(60, 48, 20);
 const INDIGO: Color32 = Color32::from_rgb(165, 180, 252);
 const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
 const RED: Color32 = Color32::from_rgb(248, 113, 113);
@@ -98,18 +97,6 @@ pub fn card(ui: &mut Ui, title: &str, badge: Option<String>, add: impl FnOnce(&m
             });
             ui.add_space(6.0);
             add(ui);
-        });
-}
-
-fn info_box(ui: &mut Ui, color: Color32, background: Color32, text: &str) {
-    egui::Frame::new()
-        .fill(background)
-        .corner_radius(egui::CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(10, 7))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(text).size(13.0).color(color));
-            });
         });
 }
 
@@ -258,7 +245,6 @@ fn two_columns<'a>(ui: &mut Ui, cards: Vec<Box<dyn FnOnce(&mut Ui) + 'a>>) {
 pub struct App {
     query: String,
     profile: Option<Profile>,
-    error: Option<String>,
     loading: bool,
 
     avatar_texture: Option<egui::TextureHandle>,
@@ -328,7 +314,6 @@ impl App {
         Self {
             query: String::new(),
             profile: None,
-            error: None,
             loading: false,
             avatar_texture: None,
             avatar_attempted: String::new(),
@@ -352,10 +337,8 @@ impl App {
     fn search(&mut self) {
         let query = self.query.trim().to_string();
         if query.is_empty() {
-            self.error = Some("Entre un pseudo ou un ID.".into());
             return;
         }
-        self.error = None;
         self.loading = true;
         self.profile = None;
         self.selected = None;
@@ -391,7 +374,9 @@ impl App {
                                 self.select_tab(ctx, 0);
                             }
                         }
-                        Err(error) => self.error = Some(error),
+                        // Joueur introuvable : rien ne s'affiche, comme pour
+                        // toute information indisponible.
+                        Err(_) => {}
                     }
                 }
                 None => {
@@ -463,11 +448,6 @@ impl App {
         if self.inventory.busy {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
-    }
-
-    /// Nombre d'onglets retirés de la barre.
-    fn hidden_tabs(&self) -> usize {
-        self.blocked_tabs.len()
     }
 
     /// Un onglet sans donnée accessible n'est pas affiché (l'onglet courant
@@ -581,10 +561,6 @@ impl eframe::App for App {
                         ui.label(RichText::new("Recherche des informations publiques…").color(MUTED));
                     });
                 }
-                if let Some(error) = &self.error {
-                    info_box(ui, RED, Color32::from_rgb(60, 26, 26), error);
-                }
-
                 let Some(profile) = self.profile.clone() else {
                     ui.add_space(40.0);
                     ui.vertical_centered(|ui| {
@@ -606,7 +582,7 @@ impl eframe::App for App {
                     self.stats(ui, &profile);
                     ui.add_space(10.0);
                     if profile.can_view_inventory != Some(false) {
-                        self.inventory_card(ui, &profile);
+                        self.inventory_card(ui);
                         ui.add_space(10.0);
                     }
 
@@ -769,7 +745,7 @@ impl App {
         });
     }
 
-    fn inventory_card(&mut self, ui: &mut Ui, profile: &Profile) {
+    fn inventory_card(&mut self, ui: &mut Ui) {
         egui::Frame::new()
             .fill(CARD)
             .corner_radius(egui::CornerRadius::same(12))
@@ -789,16 +765,6 @@ impl App {
                     });
                 });
 
-                if self.hidden_tabs() > 0 {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} catégorie(s) sans donnée accessible masquée(s).",
-                            self.hidden_tabs()
-                        ))
-                        .size(11.0)
-                        .color(MUTED),
-                    );
-                }
                 ui.add_space(4.0);
                 egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1022,10 +988,10 @@ impl App {
                             ui.label(RichText::new("✔").size(10.0).color(PRIMARY_LIGHT));
                         }
                         let detail = match (role.is_empty(), *members) {
-                            (false, members) => format!("{role} · {members} membres"),
-                            (true, members) => format!("{members} membres"),
                             (false, 0) => role.clone(),
+                            (false, members) => format!("{role} · {members} membres"),
                             (true, 0) => String::new(),
+                            (true, members) => format!("{members} membres"),
                         };
                         if !detail.is_empty() {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
