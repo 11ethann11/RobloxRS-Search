@@ -1,41 +1,57 @@
-# RobloxRS-Search
+# Roblox Lookup (Rust)
 
-## Roblox Lookup
+Application de **bureau** en Rust : on saisit un pseudo ou un ID Roblox et
+l'application affiche toutes les informations publiques du joueur.
 
-Recherche d'un joueur Roblox par pseudo ou ID, avec toutes les infos publiques.
-
-```bash
-npm install
-npm run dev      # http://localhost:3000
-npm run build
-```
-
-### Mode « fixtures » (tests hors-ligne)
-
-Quand l'accès à `roblox.com` n'est pas disponible (sandbox, CI), l'app peut servir
-les réponses Roblox depuis `fixtures/roblox.json` :
+Pas de terminal, pas de serveur web, pas de JavaScript : une fenêtre native
+construite avec [`eframe`/`egui`](https://github.com/emilk/egui).
 
 ```bash
-ROBLOX_FIXTURES=1 npm run dev
+cargo run --release
 ```
 
-Le fichier contient les données réelles du compte de test **EThaNN14460**
-(`1722446214`) : profil, avatar, groupes, épingles de badges et détails d'objets.
-`ROBLOX_FIXTURES_FILE=chemin.json` permet d'utiliser un autre jeu de données.
+## Ce que l'application affiche
 
-### Badges : pourquoi deux cartes différentes
+- **Profil** : avatar, nom affiché, pseudo, ID, date de création + ancienneté,
+  description, badge vérifié, statut banni, lien vers le profil Roblox.
+- **Statistiques** : amis, followers, suivis, visibilité de l'inventaire.
+- **Inventaire complet** : 35 catégories (chapeaux, cheveux, vêtements 2D et 3D,
+  chaussures, têtes dynamiques, anims, émotes, décals…), page suivante
+  (« Charger plus »), tri (récents / anciens / nom / prix-RAP).
+- **Fiche détaillée de chaque objet** au clic : description, créateur
+  (utilisateur ou groupe, avec vérification), prix, statut **Limited /
+  Limited Unique**, quantité totale, ventes, RAP, date d'obtention et de
+  parution, lien catalogue, miniature.
+- **Objets Limited** avec RAP total, **avatar actuel** (accessoires + émotes),
+  **amis**, **groupes**, **jeux créés et favoris**, **anciens pseudos**.
 
-| Carte | Source | État réel de l'API |
+## Badges : deux cartes, deux réalités
+
+| Carte | Source | Pourquoi |
 | --- | --- | --- |
-| Badges Roblox officiels | inventaire `FrontAccessory` (épingles) | `accountinformation.roblox.com/v1/users/{id}/roblox-badges` renvoie **404** depuis le retrait des badges système des profils (10/02/2026). Chaque badge a été converti en épingle d'avatar offerte aux détenteurs : on les reconstruit depuis l'inventaire. |
-| Derniers badges de jeux | `badges.roblox.com/v1/users/{id}/badges` | Renvoie **403 « Invalid authentication data provided »** : cet endpoint exige désormais une authentification. L'app l'affiche comme « accès bloqué par Roblox », pas comme « badges privés ». |
+| **Badges Roblox officiels** | inventaire `FrontAccessory` (épingles) | L'endpoint `accountinformation.roblox.com/v1/users/{id}/roblox-badges` renvoie **404** : Roblox a retiré les badges système des profils le 10/02/2026. Chaque badge (Veteran, Friendship, Homestead, Bricksmith…) a été converti en épingle d'avatar offerte à ses détenteurs, donc on les reconstruit depuis l'inventaire. |
+| **Derniers badges de jeux** | `badges.roblox.com/v1/users/{id}/badges` | Renvoie **403 « Invalid authentication data provided »** : cet endpoint exige désormais une authentification. L'application l'affiche comme « accès bloqué par Roblox », et non comme « badges privés ». |
 
-### Objets d'inventaire
+## Architecture
 
-Chaque objet est enrichi via `economy.roblox.com/v2/assets/{id}/details`
-(description, créateur, prix, statut Limited, quantité) et
-`economy.roblox.com/v1/assets/{id}/resale-data` (RAP) pour les objets limités.
-Un clic sur un objet ouvre sa fiche détaillée ; un sélecteur permet de trier par
-date, nom ou prix/RAP.
+| Fichier | Rôle |
+| --- | --- |
+| `src/main.rs` | lance la fenêtre native (eframe). |
+| `src/api.rs` | appels HTTP vers les API publiques Roblox, extraction tolérante du JSON, modèles (`Profile`, `Item`, `Group`…), reconstruction des badges. |
+| `src/app.rs` | interface egui : cartes, onglets d'inventaire, fiche objet, thème sombre. |
+| `src/workers.rs` | threads de fond (profil, inventaire, miniatures) : l'interface ne bloque jamais. |
 
-Routes API ajoutées : `GET /api/roblox/assets?ids=…` et `GET /api/roblox/thumbnail?badge=…|asset=…`.
+Aucune authentification n'est utilisée : seules les données publiques sont
+accessibles, et les sections privées sont signalées comme telles.
+
+## Compilation
+
+Prérequis : une toolchain Rust récente (édition 2021) et, sous Linux, les
+paquets de développement graphique habituels (`libxkbcommon`, `libwayland` ou
+`libx11`, pilotes OpenGL/Vulkan). Sur Windows et macOS, `cargo run --release`
+suffit.
+
+```bash
+cargo build --release   # binaire dans target/release/roblox-lookup
+cargo run --release
+```

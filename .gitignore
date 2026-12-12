@@ -1,7 +1,3 @@
-node_modules/
-.next/
-out/
-build/
-*.tsbuildinfo
-.env
-.env*.local
+/target
+**/*.rs.bk
+Cargo.lock.bak
