@@ -1,121 +1,210 @@
 //! Rendu de l'interface (egui/eframe).
 //!
-//! Reprend les cartes de la version web : profil, stats, badges, avatar,
-//! limités, groupes, jeux, et l'inventaire par onglets avec fiche détaillée
-//! de chaque objet.
+//! Direction artistique « Aurora » : fond nuit, cartes vitrées arrondies,
+//! accents violet / cyan / rose. L'écran combine une bannière dégradée, des
+//! tuiles de statistiques, l'inventaire par onglets-pastilles et des cartes
+//! secondaires (limités, avatar, badges, amis, groupes, jeux).
 
 use eframe::egui::{self, Color32, RichText, Ui};
 
 use crate::api::{badge_hint, days_since, fmt_date, Game, Group, Item, Profile, State};
 
 /* ---------------------------------- thème -------------------------------- */
+//
+// Direction artistique « Aurora » : fond nuit bleu-violet, surfaces vitrées,
+// accents violet → cyan, coins très arrondis et typographie aérée.
 
-pub const BG: Color32 = Color32::from_rgb(15, 23, 42);
-const CARD: Color32 = Color32::from_rgb(30, 41, 59);
-const CARD_SOFT: Color32 = Color32::from_rgb(36, 48, 68);
-const TEXT: Color32 = Color32::from_rgb(226, 232, 240);
-const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
-const PRIMARY: Color32 = Color32::from_rgb(2, 132, 199);
-const PRIMARY_LIGHT: Color32 = Color32::from_rgb(56, 189, 248);
-const AMBER: Color32 = Color32::from_rgb(252, 211, 77);
+pub const BG: Color32 = Color32::from_rgb(10, 12, 24);
+const BG_GLOW: Color32 = Color32::from_rgb(24, 20, 56);
+const SURFACE: Color32 = Color32::from_rgb(21, 24, 42);
+const SURFACE_HI: Color32 = Color32::from_rgb(30, 34, 58);
+const LINE: Color32 = Color32::from_rgb(45, 50, 82);
+const TEXT: Color32 = Color32::from_rgb(233, 236, 248);
+const MUTED: Color32 = Color32::from_rgb(147, 155, 187);
+const ACCENT: Color32 = Color32::from_rgb(139, 92, 246); // violet
+const ACCENT_SOFT: Color32 = Color32::from_rgb(167, 139, 250);
+const CYAN: Color32 = Color32::from_rgb(34, 211, 238);
+const PINK: Color32 = Color32::from_rgb(244, 114, 182);
+const AMBER: Color32 = Color32::from_rgb(251, 191, 36);
 const INDIGO: Color32 = Color32::from_rgb(165, 180, 252);
 const GREEN: Color32 = Color32::from_rgb(52, 211, 153);
 const RED: Color32 = Color32::from_rgb(248, 113, 113);
+const ON_ACCENT: Color32 = Color32::from_rgb(255, 255, 255);
 
 pub fn install_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
     use egui::style::WidgetVisuals;
+
     let mut visuals = egui::Visuals::dark();
     visuals.override_text_color = Some(TEXT);
     visuals.panel_fill = BG;
-    visuals.window_fill = BG;
-    visuals.extreme_bg_color = Color32::from_rgb(15, 23, 42);
-    visuals.faint_bg_color = CARD_SOFT;
-    visuals.hyperlink_color = PRIMARY_LIGHT;
+    visuals.window_fill = SURFACE;
+    visuals.window_stroke = egui::Stroke::new(1.0_f32, LINE);
+    visuals.window_corner_radius = egui::CornerRadius::same(18);
+    visuals.menu_corner_radius = egui::CornerRadius::same(12);
+    visuals.extreme_bg_color = Color32::from_rgb(14, 16, 32);
+    visuals.faint_bg_color = SURFACE_HI;
+    visuals.hyperlink_color = CYAN;
+    visuals.selection.bg_fill = ACCENT.linear_multiply(0.55);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, ACCENT_SOFT);
+    visuals.window_shadow = egui::epaint::Shadow {
+        offset: [0, 12],
+        blur: 40,
+        spread: 0,
+        color: Color32::from_black_alpha(140),
+    };
+    visuals.popup_shadow = egui::epaint::Shadow {
+        offset: [0, 6],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(120),
+    };
 
-    // Les quatre états de widget sont définis en entier (les 6 champs de
-    // `WidgetVisuals`), donc aucune valeur n'est héritée par `..base`.
-    let radius = egui::CornerRadius::same(6);
-    let edge = Color32::from_rgb(51, 65, 85);
-    let soft = Color32::from_rgb(71, 85, 105);
-
+    let radius = egui::CornerRadius::same(10);
     visuals.widgets.noninteractive = WidgetVisuals {
-        bg_fill: CARD,
-        weak_bg_fill: CARD,
-        bg_stroke: egui::Stroke::new(1.0_f32, edge),
+        bg_fill: SURFACE,
+        weak_bg_fill: SURFACE,
+        bg_stroke: egui::Stroke::new(1.0_f32, LINE),
         fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
     };
     visuals.widgets.inactive = WidgetVisuals {
-        bg_fill: edge,
-        weak_bg_fill: edge,
-        bg_stroke: egui::Stroke::NONE,
+        bg_fill: SURFACE_HI,
+        weak_bg_fill: SURFACE_HI,
+        bg_stroke: egui::Stroke::new(1.0_f32, LINE),
         fg_stroke: egui::Stroke::new(1.0_f32, TEXT),
         corner_radius: radius,
         expansion: 0.0,
     };
     visuals.widgets.hovered = WidgetVisuals {
-        bg_fill: soft,
-        weak_bg_fill: soft,
-        bg_stroke: egui::Stroke::new(1.0_f32, PRIMARY_LIGHT),
-        fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
+        bg_fill: Color32::from_rgb(40, 44, 74),
+        weak_bg_fill: Color32::from_rgb(40, 44, 74),
+        bg_stroke: egui::Stroke::new(1.0_f32, ACCENT_SOFT),
+        fg_stroke: egui::Stroke::new(1.0_f32, ON_ACCENT),
         corner_radius: radius,
-        expansion: 0.0,
+        expansion: 1.0,
     };
     visuals.widgets.active = WidgetVisuals {
-        bg_fill: PRIMARY,
-        weak_bg_fill: PRIMARY,
-        bg_stroke: egui::Stroke::new(1.0_f32, PRIMARY_LIGHT),
-        fg_stroke: egui::Stroke::new(1.0_f32, Color32::WHITE),
+        bg_fill: ACCENT,
+        weak_bg_fill: ACCENT,
+        bg_stroke: egui::Stroke::new(1.0_f32, ACCENT_SOFT),
+        fg_stroke: egui::Stroke::new(1.0_f32, ON_ACCENT),
         corner_radius: radius,
         expansion: 0.0,
     };
+    visuals.widgets.open = visuals.widgets.hovered;
+
     style.visuals = visuals;
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+    style.spacing.button_padding = egui::vec2(14.0, 8.0);
+    style.spacing.window_margin = egui::Margin::same(16);
+    style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+    style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.5));
     ctx.set_style(style);
 }
 
 /* -------------------------------- widgets -------------------------------- */
 
-/// Carte de section avec un titre et un badge optionnel à droite.
+/// Carte : surface arrondie avec un liseré et un fin dégradé en tête.
 pub fn card(ui: &mut Ui, title: &str, badge: Option<String>, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(51, 65, 85)))
-        .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(14))
+        .fill(SURFACE)
+        .stroke(egui::Stroke::new(1.0_f32, LINE))
+        .corner_radius(egui::CornerRadius::same(18))
+        .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(title).strong().size(17.0).color(PRIMARY_LIGHT));
+                // petit trait d'accent vertical
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(3.0, 16.0), egui::Sense::hover());
+                ui.painter().rect_filled(
+                    rect,
+                    egui::CornerRadius::same(2),
+                    ACCENT_SOFT,
+                );
+                ui.label(RichText::new(title).strong().size(15.0).color(TEXT));
                 if let Some(text) = badge {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(text).size(11.0).color(MUTED));
+                        chip_label(ui, &text, MUTED, SURFACE_HI);
                     });
                 }
             });
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             add(ui);
         });
 }
 
+/// Étiquette arrondie, non cliquable.
+fn chip_label(ui: &mut Ui, text: &str, color: Color32, fill: Color32) {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.0), color);
+    let (rect, _) = ui.allocate_exact_size(galley.size() + egui::vec2(14.0, 5.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(255), fill);
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, color);
+}
+
+/// Onglet / filtre « pastille » cliquable.
+fn chip(ui: &mut Ui, text: &str, selected: bool) -> egui::Response {
+    let color = if selected { ON_ACCENT } else { TEXT };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(12.5), color);
+    let (rect, response) = ui.allocate_exact_size(
+        galley.size() + egui::vec2(22.0, 10.0),
+        egui::Sense::click(),
+    );
+    let fill = if selected {
+        ACCENT
+    } else if response.hovered() {
+        Color32::from_rgb(40, 44, 74)
+    } else {
+        SURFACE_HI
+    };
+    ui.painter().rect_filled(rect, egui::CornerRadius::same(255), fill);
+    if response.hovered() && !selected {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(255),
+            egui::Stroke::new(1.0_f32, ACCENT_SOFT),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let pos = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(pos, galley, color);
+    response
+}
+
 fn stat(ui: &mut Ui, label: &str, value: String, color: Color32) {
     egui::Frame::new()
-        .fill(CARD_SOFT)
-        .corner_radius(egui::CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .fill(SURFACE)
+        .stroke(egui::Stroke::new(1.0_f32, LINE))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::symmetric(14, 12))
         .show(ui, |ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(label.to_uppercase()).size(10.0).color(MUTED));
-                ui.label(RichText::new(value).size(18.0).strong().color(color));
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(egui::vec2(6.0, 6.0), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, color);
+                    ui.label(
+                        RichText::new(label.to_uppercase())
+                            .size(10.0)
+                            .strong()
+                            .color(MUTED),
+                    );
+                });
+                ui.add_space(2.0);
+                ui.label(RichText::new(value).size(22.0).strong().color(TEXT));
             });
         });
 }
 
+/// Miniature arrondie avec un fond discret (et « … » pendant le chargement).
 fn thumbnail(ui: &mut Ui, texture: Option<&egui::TextureHandle>, size: egui::Vec2, caption: &str) {
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(8), Color32::from_rgb(15, 23, 42));
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(12), Color32::from_rgb(14, 16, 32));
     if let Some(tex) = texture {
         ui.painter().image(
             tex.id(),
@@ -153,20 +242,21 @@ fn item_grid(
         .show(ui, |ui| {
             egui::Grid::new("items")
                 .num_columns(columns)
-                .spacing(egui::vec2(8.0, 10.0))
+                .spacing(egui::vec2(10.0, 14.0))
                 .show(ui, |ui| {
                     for (index, item) in items.iter().enumerate() {
                         ui.vertical(|ui| {
                             let (rect, _) =
-                                ui.allocate_exact_size(egui::vec2(74.0, 74.0), egui::Sense::hover());
+                                ui.allocate_exact_size(egui::vec2(78.0, 78.0), egui::Sense::hover());
                             let id = ui.make_persistent_id(("asset", item.asset_id));
                             let response = ui.interact(rect, id, egui::Sense::click());
 
-                            ui.painter().rect_filled(
-                                rect,
-                                egui::CornerRadius::same(8),
-                                Color32::from_rgb(15, 23, 42),
-                            );
+                            let fill = if response.hovered() {
+                                Color32::from_rgb(26, 30, 52)
+                            } else {
+                                Color32::from_rgb(14, 16, 32)
+                            };
+                            ui.painter().rect_filled(rect, egui::CornerRadius::same(14), fill);
                             if let Some(texture) = textures.get(&item.asset_id) {
                                 ui.painter().image(
                                     texture.id(),
@@ -179,19 +269,28 @@ fn item_grid(
                                 );
                             }
                             if item.limited {
+                                let tag = egui::Rect::from_min_size(
+                                    rect.left_top() + egui::vec2(6.0, 6.0),
+                                    egui::vec2(30.0, 14.0),
+                                );
+                                ui.painter().rect_filled(
+                                    tag,
+                                    egui::CornerRadius::same(255),
+                                    Color32::from_black_alpha(160),
+                                );
                                 ui.painter().text(
-                                    rect.left_top() + egui::vec2(5.0, 4.0),
-                                    egui::Align2::LEFT_TOP,
+                                    tag.center(),
+                                    egui::Align2::CENTER_CENTER,
                                     "LTD",
                                     egui::FontId::proportional(9.0),
-                                    INDIGO,
+                                    AMBER,
                                 );
                             }
                             if response.hovered() {
                                 ui.painter().rect_stroke(
                                     rect,
-                                    egui::CornerRadius::same(8),
-                                    egui::Stroke::new(1.5_f32, PRIMARY_LIGHT),
+                                    egui::CornerRadius::same(14),
+                                    egui::Stroke::new(1.5_f32, ACCENT_SOFT),
                                     egui::StrokeKind::Inside,
                                 );
                             }
@@ -206,6 +305,7 @@ fn item_grid(
                                 (None, Some(price)) => format!("{price} R$"),
                                 _ => item.asset_type.clone(),
                             };
+                            ui.add_space(2.0);
                             ui.label(RichText::new(caption).size(11.0).color(TEXT));
                             ui.label(RichText::new(price).size(10.0).color(MUTED));
 
@@ -236,8 +336,34 @@ fn two_columns<'a>(ui: &mut Ui, cards: Vec<Box<dyn FnOnce(&mut Ui) + 'a>>) {
             }
             None => left(ui),
         }
-        ui.add_space(10.0);
+        ui.add_space(14.0);
     }
+}
+
+/// Dégradé violet → cyan → rose, généré une fois puis étiré sur la bannière.
+fn gradient_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    const W: usize = 96;
+    const H: usize = 8;
+    let from = [92u8, 60, 220];
+    let mid = [34u8, 190, 220];
+    let to = [220u8, 90, 190];
+    let mut pixels = Vec::with_capacity(W * H * 4);
+    for _y in 0..H {
+        for x in 0..W {
+            let t = x as f32 / (W - 1) as f32;
+            let (a, b, k) = if t < 0.5 {
+                (from, mid, t * 2.0)
+            } else {
+                (mid, to, (t - 0.5) * 2.0)
+            };
+            for i in 0..3 {
+                pixels.push((a[i] as f32 * (1.0 - k) + b[i] as f32 * k) as u8);
+            }
+            pixels.push(235);
+        }
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied([W, H], &pixels);
+    ctx.load_texture("hero-gradient", image, egui::TextureOptions::LINEAR)
 }
 
 /* ------------------------------- application ------------------------------ */
@@ -528,20 +654,43 @@ impl eframe::App for App {
         self.poll_jobs(ctx);
         self.collect_images(ctx);
 
-        // Barre de recherche
+        // Barre supérieure
         egui::TopBottomPanel::top("top")
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::symmetric(18, 14)))
+            .frame(
+                egui::Frame::new()
+                    .fill(BG_GLOW)
+                    .inner_margin(egui::Margin::symmetric(22, 16)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("🔎 Roblox Lookup").size(24.0).strong().color(PRIMARY_LIGHT));
+                    let (mark, _) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::hover());
+                    ui.painter().circle_filled(mark.center(), 16.0, ACCENT);
+                    ui.painter().circle_filled(
+                        mark.center() + egui::vec2(6.0, -6.0),
+                        7.0,
+                        CYAN,
+                    );
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Roblox Lookup").size(19.0).strong().color(TEXT));
+                        ui.label(
+                            RichText::new("profil · inventaire · badges")
+                                .size(10.5)
+                                .color(MUTED),
+                        );
+                    });
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let button = egui::Button::new(RichText::new("Rechercher").strong().color(Color32::WHITE))
-                            .fill(PRIMARY);
-                        if ui.add(button).clicked() && !self.loading {
+                        let button = egui::Button::new(
+                            RichText::new("Rechercher").strong().color(ON_ACCENT).size(13.0),
+                        )
+                        .fill(ACCENT)
+                        .corner_radius(egui::CornerRadius::same(255));
+                        if ui.add_sized([120.0, 34.0], button).clicked() && !self.loading {
                             self.search();
                         }
                         let response = ui.add_sized(
-                            [320.0, 30.0],
+                            [340.0, 34.0],
                             egui::TextEdit::singleline(&mut self.query)
                                 .hint_text("Pseudo ou ID Roblox (ex : EThaNN14460)"),
                         );
@@ -553,85 +702,80 @@ impl eframe::App for App {
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(18)))
+            .frame(egui::Frame::new().fill(BG).inner_margin(egui::Margin::same(22)))
             .show(ctx, |ui| {
                 if self.loading {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(RichText::new("Recherche des informations publiques…").color(MUTED));
                     });
+                    ui.add_space(8.0);
                 }
                 let Some(profile) = self.profile.clone() else {
-                    ui.add_space(40.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("Cherche un joueur pour voir son profil").size(16.0).color(MUTED));
-                        ui.label(
-                            RichText::new("Profil, groupes, badges, avatar, inventaire détaillé des objets.")
-                                .size(12.0)
-                                .color(MUTED),
-                        );
-                    });
+                    let texture = gradient_texture(ctx);
+                    self.hero(ui, &texture);
                     return;
                 };
 
                 self.request_images(ctx, &profile);
 
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.header(ui, &profile);
-                    ui.add_space(10.0);
-                    self.stats(ui, &profile);
-                    ui.add_space(10.0);
-                    if profile.can_view_inventory != Some(false) {
-                        self.inventory_card(ui);
-                        ui.add_space(10.0);
-                    }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let texture = gradient_texture(ctx);
+                        self.header(ui, &profile, &texture);
+                        ui.add_space(14.0);
+                        self.stats(ui, &profile);
+                        ui.add_space(14.0);
+                        if profile.can_view_inventory != Some(false) {
+                            self.inventory_card(ui, ctx);
+                            ui.add_space(14.0);
+                        }
 
-                    let mut cards: Vec<Box<dyn FnOnce(&mut Ui) + '_>> = Vec::new();
-                    if profile.can_view_inventory != Some(false) && !profile.limited.is_empty() {
-                        cards.push(Box::new(|ui| self.limited_card(ui, &profile)));
-                    }
-                    if !profile.avatar_assets.is_empty() {
-                        cards.push(Box::new(|ui| self.avatar_card(ui, &profile)));
-                    }
-                    if profile.system_badges_state == State::Ok && !profile.system_badges.is_empty() {
-                        cards.push(Box::new(|ui| self.badges_card(ui, &profile)));
-                    }
-                    if !profile.friends_list.is_empty() {
-                        cards.push(Box::new(|ui| self.friends_card(ui, &profile)));
-                    }
-                    if !profile.groups.is_empty() {
-                        cards.push(Box::new(|ui| self.groups_card(ui, &profile)));
-                    }
-                    if !profile.games.is_empty() {
-                        cards.push(Box::new(|ui| self.games_card(ui, "Jeux créés", &profile.games)));
-                    }
-                    if !profile.favorites.is_empty() {
-                        cards.push(Box::new(|ui| self.games_card(ui, "Jeux favoris", &profile.favorites)));
-                    }
-                    two_columns(ui, cards);
+                        let mut cards: Vec<Box<dyn FnOnce(&mut Ui) + '_>> = Vec::new();
+                        if profile.can_view_inventory != Some(false) && !profile.limited.is_empty() {
+                            cards.push(Box::new(|ui| self.limited_card(ui, &profile)));
+                        }
+                        if !profile.avatar_assets.is_empty() {
+                            cards.push(Box::new(|ui| self.avatar_card(ui, &profile)));
+                        }
+                        if profile.system_badges_state == State::Ok && !profile.system_badges.is_empty() {
+                            cards.push(Box::new(|ui| self.badges_card(ui, &profile)));
+                        }
+                        if !profile.friends_list.is_empty() {
+                            cards.push(Box::new(|ui| self.friends_card(ui, &profile)));
+                        }
+                        if !profile.groups.is_empty() {
+                            cards.push(Box::new(|ui| self.groups_card(ui, &profile)));
+                        }
+                        if !profile.games.is_empty() {
+                            cards.push(Box::new(|ui| self.games_card(ui, "Jeux créés", &profile.games)));
+                        }
+                        if !profile.favorites.is_empty() {
+                            cards.push(Box::new(|ui| self.games_card(ui, "Jeux favoris", &profile.favorites)));
+                        }
+                        two_columns(ui, cards);
 
-                    if !profile.username_history.is_empty() {
-                        ui.add_space(10.0);
-                        card(ui, "Anciens pseudos", None, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                for name in &profile.username_history {
-                                    ui.label(RichText::new(name).color(TEXT).size(12.0));
-                                }
+                        if !profile.username_history.is_empty() {
+                            ui.add_space(14.0);
+                            card(ui, "Anciens pseudos", None, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for name in &profile.username_history {
+                                        chip_label(ui, name, TEXT, SURFACE_HI);
+                                    }
+                                });
                             });
+                        }
+                        ui.add_space(18.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                RichText::new("Données publiques de l'API Roblox.")
+                                    .size(10.5)
+                                    .color(MUTED),
+                            );
                         });
-                    }
-                    ui.add_space(14.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(
-                                "Seules les données publiques de l'API Roblox sont utilisées.",
-                            )
-                            .size(11.0)
-                            .color(MUTED),
-                        );
+                        ui.add_space(24.0);
                     });
-                    ui.add_space(20.0);
-                });
             });
 
         // Fiche détaillée de l'objet sélectionné (fenêtre flottante).
@@ -641,7 +785,14 @@ impl eframe::App for App {
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(true)
-                .default_width(460.0)
+                .default_width(500.0)
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(SURFACE)
+                        .stroke(egui::Stroke::new(1.0_f32, LINE))
+                        .corner_radius(egui::CornerRadius::same(20))
+                        .inner_margin(egui::Margin::same(18)),
+                )
                 .show(ctx, |ui| self.item_sheet(ui, &item));
             if !open {
                 self.selected = None;
@@ -651,66 +802,176 @@ impl eframe::App for App {
 }
 
 impl App {
-    fn header(&self, ui: &mut Ui, profile: &Profile) {
+    /// Écran d'accueil : bannière dégradée + suggestions cliquables.
+    fn hero(&mut self, ui: &mut Ui, texture: &egui::TextureHandle) {
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 180.0), egui::Sense::hover());
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(26), BG_GLOW);
+        ui.painter().image(
+            texture.id(),
+            egui::Rect::from_min_max(
+                rect.left_top() + egui::vec2(0.0, 96.0),
+                rect.right_bottom(),
+            ),
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::from_white_alpha(38),
+        );
+        ui.painter().text(
+            rect.left_top() + egui::vec2(28.0, 30.0),
+            egui::Align2::LEFT_TOP,
+            "Explore un profil Roblox",
+            egui::FontId::proportional(30.0),
+            TEXT,
+        );
+        ui.painter().text(
+            rect.left_top() + egui::vec2(28.0, 74.0),
+            egui::Align2::LEFT_TOP,
+            "Profil, groupes, badges, avatar et inventaire détaillé — en un clin d'œil.",
+            egui::FontId::proportional(13.5),
+            MUTED,
+        );
+
+        ui.add_space(26.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Essayer").size(12.0).strong().color(MUTED));
+            for suggestion in ["EThaNN14460", "1722446214"] {
+                if chip(ui, suggestion, false).clicked() {
+                    self.query = suggestion.to_string();
+                    self.search();
+                }
+            }
+        });
+    }
+
+    /// En-tête du profil : bannière dégradée, avatar, identité et lien.
+    fn header(&self, ui: &mut Ui, profile: &Profile, texture: &egui::TextureHandle) {
         egui::Frame::new()
-            .fill(CARD)
-            .corner_radius(egui::CornerRadius::same(14))
-            .inner_margin(egui::Margin::same(16))
+            .fill(SURFACE)
+            .stroke(egui::Stroke::new(1.0_f32, LINE))
+            .corner_radius(egui::CornerRadius::same(24))
+            .inner_margin(egui::Margin::same(0))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(150.0, 150.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rect, egui::CornerRadius::same(10), Color32::from_rgb(15, 23, 42));
-                    if let Some(texture) = &self.avatar_texture {
-                        ui.painter().image(
-                            texture.id(),
-                            rect,
-                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    }
-                    ui.add_space(14.0);
-                    ui.vertical(|ui| {
+                // Bandeau dégradé
+                let width = ui.available_width();
+                let (band, _) = ui.allocate_exact_size(egui::vec2(width, 96.0), egui::Sense::hover());
+                ui.painter().rect_filled(
+                    band,
+                    egui::CornerRadius {
+                        nw: 24,
+                        ne: 24,
+                        sw: 0,
+                        se: 0,
+                    },
+                    Color32::from_rgb(26, 22, 60),
+                );
+                ui.painter().image(
+                    texture.id(),
+                    band,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::from_white_alpha(200),
+                );
+
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(20, 0))
+                    .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(&profile.display_name).size(26.0).strong());
-                            if profile.verified {
-                                ui.label(RichText::new("✔").color(PRIMARY_LIGHT).size(18.0));
-                            }
-                            if profile.banned {
-                                ui.label(RichText::new("BANNI").color(RED).size(12.0).strong());
-                            }
-                        });
-                        ui.label(RichText::new(format!("@{}", profile.name)).color(MUTED));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(format!("ID {}", profile.id)).size(13.0).color(TEXT));
-                            ui.label(RichText::new("·").color(MUTED));
-                            ui.label(
-                                RichText::new(format!("Créé le {}", fmt_date(&profile.created)))
-                                    .size(13.0)
-                                    .color(TEXT),
+                            // Avatar remonté sur le bandeau
+                            let avatar_size = 116.0;
+                            let (slot, _) = ui.allocate_exact_size(
+                                egui::vec2(avatar_size, avatar_size),
+                                egui::Sense::hover(),
                             );
-                            if let Some(days) = days_since(&profile.created) {
-                                let years = days / 365;
-                                let months = (days % 365) / 30;
-                                ui.label(
-                                    RichText::new(format!("({days} jours, {years} an(s), {months} mois)"))
-                                        .size(13.0)
-                                        .color(MUTED),
+                            let avatar = slot.translate(egui::vec2(0.0, -42.0));
+                            ui.painter().rect_filled(
+                                avatar.expand(3.0),
+                                egui::CornerRadius::same(20),
+                                SURFACE,
+                            );
+                            ui.painter().rect_filled(
+                                avatar,
+                                egui::CornerRadius::same(18),
+                                Color32::from_rgb(14, 16, 32),
+                            );
+                            if let Some(texture) = &self.avatar_texture {
+                                ui.painter().image(
+                                    texture.id(),
+                                    avatar,
+                                    egui::Rect::from_min_max(
+                                        egui::pos2(0.0, 0.0),
+                                        egui::pos2(1.0, 1.0),
+                                    ),
+                                    Color32::WHITE,
                                 );
                             }
-                        });
-                        if !profile.description.trim().is_empty() {
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(profile.description.trim()).size(13.0).color(TEXT));
-                        }
-                        ui.add_space(6.0);
-                        ui.horizontal(|ui| {
-                            ui.hyperlink_to(
-                                "Voir sur Roblox ↗",
-                                format!("https://www.roblox.com/users/{}/profile", profile.id),
-                            );
+                            ui.add_space(16.0);
+                            ui.vertical(|ui| {
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&profile.display_name)
+                                            .size(26.0)
+                                            .strong()
+                                            .color(TEXT),
+                                    );
+                                    if profile.verified {
+                                        ui.label(RichText::new("✔").color(CYAN).size(16.0));
+                                    }
+                                    if profile.banned {
+                                        chip_label(ui, "BANNI", RED, Color32::from_rgb(60, 26, 34));
+                                    }
+                                    if !profile.avatar_type.is_empty() {
+                                        chip_label(ui, &profile.avatar_type, MUTED, SURFACE_HI);
+                                    }
+                                });
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("@{}", profile.name))
+                                            .size(13.0)
+                                            .color(ACCENT_SOFT),
+                                    );
+                                    ui.label(RichText::new("·").color(MUTED));
+                                    ui.label(
+                                        RichText::new(format!("ID {}", profile.id))
+                                            .size(12.5)
+                                            .color(MUTED),
+                                    );
+                                    ui.label(RichText::new("·").color(MUTED));
+                                    ui.label(
+                                        RichText::new(format!("membre depuis le {}", fmt_date(&profile.created)))
+                                            .size(12.5)
+                                            .color(MUTED),
+                                    );
+                                    if let Some(days) = days_since(&profile.created) {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "({} ans, {} mois)",
+                                                days / 365,
+                                                (days % 365) / 30
+                                            ))
+                                            .size(12.5)
+                                            .color(MUTED),
+                                        );
+                                    }
+                                });
+                                if !profile.description.trim().is_empty() {
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new(profile.description.trim())
+                                            .size(13.0)
+                                            .color(TEXT),
+                                    );
+                                }
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    ui.hyperlink_to(
+                                        "Ouvrir sur Roblox ↗",
+                                        format!("https://www.roblox.com/users/{}/profile", profile.id),
+                                    );
+                                });
+                            });
                         });
                     });
-                });
+                ui.add_space(6.0);
             });
     }
 
@@ -718,16 +979,16 @@ impl App {
     fn stats(&self, ui: &mut Ui, profile: &Profile) {
         let mut tiles: Vec<(&str, String, Color32)> = Vec::new();
         if let Some(friends) = profile.friends {
-            tiles.push(("Amis", friends.to_string(), PRIMARY_LIGHT));
+            tiles.push(("Amis", friends.to_string(), ACCENT_SOFT));
         }
         if let Some(followers) = profile.followers {
-            tiles.push(("Followers", followers.to_string(), PRIMARY_LIGHT));
+            tiles.push(("Followers", followers.to_string(), CYAN));
         }
         if let Some(followings) = profile.followings {
-            tiles.push(("Suivis", followings.to_string(), PRIMARY_LIGHT));
+            tiles.push(("Suivis", followings.to_string(), PINK));
         }
         if let Some(days) = days_since(&profile.created) {
-            tiles.push(("Ancienneté", format!("{} an(s)", days / 365), PRIMARY_LIGHT));
+            tiles.push(("Ancienneté", format!("{} ans", days / 365), AMBER));
         }
         match profile.can_view_inventory {
             Some(true) => tiles.push(("Inventaire", "Public".to_string(), GREEN)),
@@ -737,35 +998,41 @@ impl App {
         if tiles.is_empty() {
             return;
         }
-        let columns = tiles.len();
+        let columns = tiles.len().min(5);
         ui.columns(columns, |columns| {
             for (index, (label, value, color)) in tiles.iter().enumerate() {
-                stat(&mut columns[index], label, value.clone(), *color);
+                // si plus de tuiles que de colonnes, on continue en colonne
+                stat(&mut columns[index % columns], label, value.clone(), *color);
             }
         });
     }
 
-    fn inventory_card(&mut self, ui: &mut Ui) {
+    fn inventory_card(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         egui::Frame::new()
-            .fill(CARD)
-            .corner_radius(egui::CornerRadius::same(12))
-            .inner_margin(egui::Margin::same(14))
+            .fill(SURFACE)
+            .stroke(egui::Stroke::new(1.0_f32, LINE))
+            .corner_radius(egui::CornerRadius::same(22))
+            .inner_margin(egui::Margin::same(18))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Inventaire complet").strong().size(17.0).color(PRIMARY_LIGHT));
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(3.0, 18.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, egui::CornerRadius::same(2), CYAN);
+                    ui.label(RichText::new("Inventaire").strong().size(16.0).color(TEXT));
+                    chip_label(ui, TABS[self.active_tab].1, CYAN, SURFACE_HI);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         egui::ComboBox::from_id_salt("sort")
                             .selected_text(SORTS[self.sort])
+                            .width(150.0)
                             .show_ui(ui, |ui| {
                                 for (index, label) in SORTS.iter().enumerate() {
                                     ui.selectable_value(&mut self.sort, index, *label);
                                 }
                             });
-                        ui.label(RichText::new("Tri :").size(12.0).color(MUTED));
+                        ui.label(RichText::new("Tri").size(11.0).color(MUTED));
                     });
                 });
 
-                ui.add_space(4.0);
+                ui.add_space(12.0);
                 egui::ScrollArea::horizontal().id_salt("tabs").show(ui, |ui| {
                     ui.horizontal(|ui| {
                         for (index, (_, label)) in TABS.iter().enumerate() {
@@ -774,30 +1041,14 @@ impl App {
                             if self.hidden_tab(index) {
                                 continue;
                             }
-                            let selected = index == self.active_tab;
-                            let button = egui::Button::new(
-                                RichText::new(*label).size(12.0).color(if selected {
-                                    Color32::WHITE
-                                } else {
-                                    TEXT
-                                }),
-                            )
-                            .fill(if selected { PRIMARY } else { CARD_SOFT });
-                            if ui.add(button).clicked() {
-                                self.select_tab(ui.ctx(), index);
+                            if chip(ui, label, index == self.active_tab).clicked() {
+                                let ctx = ctx.clone();
+                                self.select_tab(&ctx, index);
                             }
                         }
                     });
                 });
-                ui.add_space(6.0);
-
-                if self.active_tab == 7 {
-                    ui.label(
-                        RichText::new("ℹ️ Les épingles des badges Roblox (Veteran, Friendship…) se trouvent ici.")
-                            .size(11.0)
-                            .color(MUTED),
-                    );
-                }
+                ui.add_space(14.0);
 
                 if self.tab_state != State::Ok {
                     return;
@@ -820,13 +1071,14 @@ impl App {
 
                 let limited = items.iter().filter(|i| i.limited).count();
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("{} objet(s) chargé(s)", items.len()))
-                            .size(12.0)
-                            .color(MUTED),
+                    chip_label(
+                        ui,
+                        &format!("{} objets", items.len()),
+                        TEXT,
+                        SURFACE_HI,
                     );
                     if limited > 0 {
-                        ui.label(RichText::new(format!("· {limited} limité(s)")).size(12.0).color(INDIGO));
+                        chip_label(ui, &format!("{limited} limités"), AMBER, SURFACE_HI);
                     }
                     ui.label(
                         RichText::new("· clique sur un objet pour sa fiche")
@@ -834,17 +1086,24 @@ impl App {
                             .color(MUTED),
                     );
                 });
+                ui.add_space(10.0);
 
-                let columns = 6;
-                if let Some(index) = item_grid(ui, &items, &self.item_textures, columns, 250.0) {
+                let columns = (ui.available_width() / 96.0).floor().max(3.0) as usize;
+                if let Some(index) = item_grid(ui, &items, &self.item_textures, columns, 270.0) {
                     let item = items[index].clone();
                     self.open_item(item);
                 }
 
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if self.tab_cursor.is_some() {
-                        if ui.button("Charger plus").clicked() {
-                            self.load_more(ui.ctx());
+                        let button = egui::Button::new(
+                            RichText::new("Charger plus").size(12.5).color(TEXT),
+                        )
+                        .fill(SURFACE_HI)
+                        .corner_radius(egui::CornerRadius::same(255));
+                        if ui.add(button).clicked() {
+                            self.load_more(ctx);
                         }
                     }
                     if self.inventory.busy {
@@ -864,15 +1123,12 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(&item.name).size(12.0).color(TEXT));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let mut text = String::new();
-                            if let Some(serial) = item.serial {
-                                text.push_str(&format!("#{serial} · "));
+                            let serial = item.serial.map(|n| format!("#{n} · ")).unwrap_or_default();
+                            let price = item.rap.map(|n| format!("{n} R$")).unwrap_or_default();
+                            let detail = format!("{serial}{price}");
+                            if !detail.is_empty() {
+                                ui.label(RichText::new(detail).size(11.0).color(MUTED));
                             }
-                            text.push_str(&match item.rap {
-                                Some(rap) => format!("{rap} R$"),
-                                None => "—".to_string(),
-                            });
-                            ui.label(RichText::new(text).size(11.0).color(MUTED));
                         });
                     });
                 }
@@ -935,9 +1191,9 @@ impl App {
         card(ui, "Badges Roblox officiels", None, |ui| {
             for badge in &profile.system_badges {
                 egui::Frame::new()
-                    .fill(CARD_SOFT)
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .fill(SURFACE_HI)
+                    .corner_radius(egui::CornerRadius::same(14))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&badge.badge).strong().color(INDIGO));
@@ -983,9 +1239,9 @@ impl App {
             egui::ScrollArea::vertical().max_height(220.0).id_salt("groups").show(ui, |ui| {
                 for Group { name, role, members, verified, .. } in &profile.groups {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(name).size(12.0).color(PRIMARY_LIGHT));
+                        ui.label(RichText::new(name).size(12.0).color(ACCENT_SOFT));
                         if *verified {
-                            ui.label(RichText::new("✔").size(10.0).color(PRIMARY_LIGHT));
+                            ui.label(RichText::new("✔").size(10.0).color(ACCENT_SOFT));
                         }
                         let detail = match (role.is_empty(), *members) {
                             (false, 0) => role.clone(),
@@ -1012,7 +1268,7 @@ impl App {
             egui::ScrollArea::vertical().max_height(200.0).id_salt(title).show(ui, |ui| {
                 for game in games {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(&game.name).size(12.0).color(PRIMARY_LIGHT));
+                        ui.label(RichText::new(&game.name).size(12.0).color(ACCENT_SOFT));
                         if let Some(visits) = game.visits {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 ui.label(RichText::new(format!("{visits} visites")).size(11.0).color(MUTED));
@@ -1028,26 +1284,27 @@ impl App {
     fn item_sheet(&self, ui: &mut Ui, item: &Item) {
         ui.horizontal(|ui| {
             let texture = self.item_textures.get(&item.asset_id);
-            thumbnail(ui, texture, egui::vec2(96.0, 96.0), "");
+            thumbnail(ui, texture, egui::vec2(104.0, 104.0), "");
+            ui.add_space(6.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new(&item.name).size(18.0).strong());
-                if !item.asset_type.is_empty() {
-                    ui.label(RichText::new(&item.asset_type).size(12.0).color(MUTED));
-                }
+                ui.label(RichText::new(&item.name).size(19.0).strong().color(TEXT));
                 ui.horizontal_wrapped(|ui| {
+                    if !item.asset_type.is_empty() {
+                        chip_label(ui, &item.asset_type, MUTED, SURFACE_HI);
+                    }
                     if item.limited_unique {
-                        ui.label(RichText::new("Limited Unique").size(11.0).color(AMBER));
+                        chip_label(ui, "Limited Unique", AMBER, SURFACE_HI);
                     } else if item.limited {
-                        ui.label(RichText::new("Limited").size(11.0).color(INDIGO));
+                        chip_label(ui, "Limited", ACCENT_SOFT, SURFACE_HI);
                     }
                     if item.for_sale {
-                        ui.label(RichText::new("En vente").size(11.0).color(GREEN));
+                        chip_label(ui, "En vente", GREEN, SURFACE_HI);
                     }
                 });
             });
         });
 
-        ui.add_space(6.0);
+        ui.add_space(10.0);
         if !item.detailed {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -1057,53 +1314,56 @@ impl App {
         }
 
         if let Some(description) = item.description.as_deref().filter(|d| !d.trim().is_empty()) {
-            ui.label(RichText::new(description).size(12.0).color(TEXT));
-            ui.add_space(8.0);
+            ui.label(RichText::new(description).size(12.5).color(TEXT));
+            ui.add_space(10.0);
         }
-        egui::Grid::new("item-fields").num_columns(2).spacing([14.0, 4.0]).show(ui, |ui| {
-            if let Some(creator) = &item.creator {
-                ui.label(RichText::new("Créateur").size(11.0).color(MUTED));
-                let suffix = if item.creator_verified { " ✔" } else { "" };
-                let kind = match item.creator_kind.as_deref() {
-                    Some("Group") => " (groupe)",
-                    _ => "",
-                };
-                ui.label(RichText::new(format!("{creator}{kind}{suffix}")).size(12.0).color(TEXT));
-                ui.end_row();
-            }
-            if let Some(price) = match (item.rap, item.price) {
-                (Some(rap), _) => Some(format!("{rap} R$ (RAP)")),
-                (None, Some(price)) => Some(format!("{price} R$")),
-                _ => None,
-            } {
-                ui.label(RichText::new("Prix").size(11.0).color(MUTED));
-                ui.label(RichText::new(price).size(12.0).color(TEXT));
-                ui.end_row();
-            }
 
-            if let Some(sales) = item.sales {
-                ui.label(RichText::new("Ventes").size(11.0).color(MUTED));
-                ui.label(RichText::new(sales.to_string()).size(12.0).color(TEXT));
-                ui.end_row();
-            }
-            if let Some(quantity) = item.total_quantity.filter(|q| *q > 0) {
-                ui.label(RichText::new("Quantité").size(11.0).color(MUTED));
-                ui.label(RichText::new(format!("{quantity} exemplaires")).size(12.0).color(TEXT));
-                ui.end_row();
-            }
-            if let Some(acquired) = &item.acquired {
-                ui.label(RichText::new("Obtenu").size(11.0).color(MUTED));
-                ui.label(RichText::new(fmt_date(acquired)).size(12.0).color(TEXT));
-                ui.end_row();
-            }
-            if let Some(created) = &item.created {
-                ui.label(RichText::new("Parution").size(11.0).color(MUTED));
-                ui.label(RichText::new(fmt_date(created)).size(12.0).color(TEXT));
-                ui.end_row();
-            }
-        });
+        egui::Frame::new()
+            .fill(SURFACE)
+            .stroke(egui::Stroke::new(1.0_f32, LINE))
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                egui::Grid::new("item-fields")
+                    .num_columns(2)
+                    .spacing([18.0, 6.0])
+                    .show(ui, |ui| {
+                        let mut row = |label: &str, value: String| {
+                            ui.label(RichText::new(label).size(11.0).color(MUTED));
+                            ui.label(RichText::new(value).size(12.0).color(TEXT));
+                            ui.end_row();
+                        };
+                        if let Some(creator) = &item.creator {
+                            let suffix = if item.creator_verified { " ✔" } else { "" };
+                            let kind = match item.creator_kind.as_deref() {
+                                Some("Group") => " (groupe)",
+                                _ => "",
+                            };
+                            row("Créateur", format!("{creator}{kind}{suffix}"));
+                        }
+                        if let Some(price) = match (item.rap, item.price) {
+                            (Some(rap), _) => Some(format!("{rap} R$ (RAP)")),
+                            (None, Some(price)) => Some(format!("{price} R$")),
+                            _ => None,
+                        } {
+                            row("Prix", price);
+                        }
+                        if let Some(sales) = item.sales {
+                            row("Ventes", sales.to_string());
+                        }
+                        if let Some(quantity) = item.total_quantity.filter(|q| *q > 0) {
+                            row("Quantité", format!("{quantity} exemplaires"));
+                        }
+                        if let Some(acquired) = &item.acquired {
+                            row("Obtenu", fmt_date(acquired));
+                        }
+                        if let Some(created) = &item.created {
+                            row("Parution", fmt_date(created));
+                        }
+                    });
+            });
 
-        ui.add_space(8.0);
+        ui.add_space(10.0);
         ui.hyperlink_to(
             "Voir sur le catalogue Roblox ↗",
             format!("https://www.roblox.com/catalog/{}", item.asset_id),
